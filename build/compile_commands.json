@@ -1,0 +1,8 @@
+[
+{
+  "directory": "/home/fennec/vulkancpp/build",
+  "command": "/nix/store/1pin5ppvqb4k98yms7xw7xpwb88gilwh-gcc-wrapper-15.3.0/bin/g++ -std=gnu++20 -o CMakeFiles/app.dir/src/main.cpp.o -c /home/fennec/vulkancpp/src/main.cpp",
+  "file": "/home/fennec/vulkancpp/src/main.cpp",
+  "output": "/home/fennec/vulkancpp/build/CMakeFiles/app.dir/src/main.cpp.o"
+}
+]

@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"/home/fennec/vulkancpp/build-clangd/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

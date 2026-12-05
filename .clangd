@@ -1,0 +1,5 @@
+CompileFlags:
+  Add:
+    - -I/nix/store/qhidlb22aykf6x172y89d7vhsgw39m0g-glfw-3.4-dev/include
+    - -I/nix/store/dxakk2dzsf6vsxk1ha9x10x2yl7cs4f3-vulkan-headers-1.4.341.0/include
+    - -I/nix/store/101gyv00x5mxih8scy1v0qclgkfdimmk-libglvnd-1.7.0-dev/include

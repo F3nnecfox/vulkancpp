@@ -1,0 +1,3 @@
+/home/fennec/vulkancpp/build-clangd/CMakeFiles/app.dir
+/home/fennec/vulkancpp/build-clangd/CMakeFiles/edit_cache.dir
+/home/fennec/vulkancpp/build-clangd/CMakeFiles/rebuild_cache.dir
