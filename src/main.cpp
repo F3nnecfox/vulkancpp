@@ -1,8 +1,9 @@
 #include "vulkan/vulkan_core.h"
-#include <cstdint>
-
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
+#include <algorithm>
+#include <limits>
+#include <cstdint>
 #include <set>
 #include <string>
 #include <iostream>
@@ -24,6 +25,7 @@ class Vulkanapp {
             createsurface();
             pickPhysicalDevice();
             createLogicalDevice();
+            createSwapChain();
 
         }
     private:
@@ -34,6 +36,16 @@ class Vulkanapp {
         VkSurfaceKHR surface = VK_NULL_HANDLE;
         VkQueue presentQueue = VK_NULL_HANDLE;
         VkQueue graphicsQueue = VK_NULL_HANDLE;
+        VkSwapchainKHR swapChain = VK_NULL_HANDLE;
+        std::vector<VkImage> swapChainImages;
+        VkFormat swapChainImageFormat = VK_FORMAT_UNDEFINED;
+        VkExtent2D swapChainExtent{};
+        const std::vector<const char*> deviceExtensions = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
+        struct SwapChainSupportDetails {
+            VkSurfaceCapabilitiesKHR capabilities;
+            std::vector<VkSurfaceFormatKHR> formats;
+            std::vector<VkPresentModeKHR> presentModes;
+        };
 
         void initwindow(){
             glfwInit();
@@ -120,7 +132,6 @@ class Vulkanapp {
             return indices;
         }
         //AI END
-        const std::vector<const char*> deviceExtensions = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
 
         bool checkDeviceExtensionSupport(VkPhysicalDevice device) {
             uint32_t count = 0;
@@ -149,6 +160,8 @@ class Vulkanapp {
 
                 if (!features13.dynamicRendering || !features13.synchronization2) return false;
                 if (!checkDeviceExtensionSupport(device)) return false;
+                SwapChainSupportDetails support = querySwapChainSupport(device);
+                if (support.formats.empty() || support.presentModes.empty()) return false;
                 return findQueueFamilies(device).isComplete();
         }
 
@@ -211,6 +224,12 @@ class Vulkanapp {
             }
             vkGetDeviceQueue(device, indices.graphicsFamily.value(), 0, &graphicsQueue);
             vkGetDeviceQueue(device, indices.presentFamily.value(), 0, &presentQueue);
+        }
+
+        SwapChainSupportDetails querySwapChainSupport(VkPhysicalDevice device) {
+            SwapChainSupportDetails details;
+            vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device, surface, &details.capabilities);
+            return details;
         }
 
         void cleanup(){
