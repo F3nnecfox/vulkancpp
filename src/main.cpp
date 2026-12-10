@@ -228,12 +228,11 @@ class Vulkanapp {
 
         SwapChainSupportDetails querySwapChainSupport(VkPhysicalDevice device) {
             SwapChainSupportDetails details;
-            vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device, surface, &details.capabilities);
             uint32_t formatCount;
             vkGetPhysicalDeviceSurfaceFormatsKHR(device, surface, &formatCount, nullptr);
             if (formatCount != 0) {
                 details.formats.resize(formatCount);
-                vkGetPhysicalDeviceSurfaceFormatsKHR(device,surface, &formatCount,details.formats.data());
+                vkGetPhysicalDeviceSurfaceFormatsKHR(device, surface, &formatCount, details.formats.data());
             }
             uint32_t presentModeCount;
             vkGetPhysicalDeviceSurfacePresentModesKHR(device, surface, &presentModeCount, nullptr);
@@ -243,14 +242,86 @@ class Vulkanapp {
             }
             return details;
         }
+        VkSurfaceFormatKHR chooseSwapSurfaceFormat(const std::vector<VkSurfaceFormatKHR>& formats) {
+            for (const auto& f : formats) {
+                if (f.format == VK_FORMAT_B8G8R8A8_SRGB &&
+                    f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+                    return f;
+                }
+            }
+            return formats[0];
+        }
+
+        VkPresentModeKHR chooseSwapPresentMode(const std::vector<VkPresentModeKHR>& modes) {
+            for (auto m : modes) {
+                if (m == VK_PRESENT_MODE_MAILBOX_KHR) return m;
+            }
+            return VK_PRESENT_MODE_FIFO_KHR;
+        }
+
+        VkExtent2D chooseSwapExtent(const VkSurfaceCapabilitiesKHR& caps) {
+            if (caps.currentExtent.width != std::numeric_limits<uint32_t>::max()) {
+                return caps.currentExtent;
+            }
+            int w, h;
+            glfwGetFramebufferSize(window, &w, &h);
+            VkExtent2D extent = { static_cast<uint32_t>(w), static_cast<uint32_t>(h) };
+            extent.width  = std::clamp(extent.width,  caps.minImageExtent.width,  caps.maxImageExtent.width);
+            extent.height = std::clamp(extent.height, caps.minImageExtent.height, caps.maxImageExtent.height);
+            return extent;
+        }
+        void createSwapChain() {
+            SwapChainSupportDetails support = querySwapChainSupport(phyDevice);
+            VkSurfaceFormatKHR surfaceFormat = chooseSwapSurfaceFormat(support.formats);
+            VkPresentModeKHR presentMode = chooseSwapPresentMode(support.presentModes);
+            VkExtent2D extent = chooseSwapExtent(support.capabilities);
+            uint32_t imageCount = support.capabilities.minImageCount + 1;
+            if (support.capabilities.maxImageCount > 0 &&
+                imageCount > support.capabilities.maxImageCount) {
+                imageCount = support.capabilities.maxImageCount;
+            }
+            VkSwapchainCreateInfoKHR createInfo{};
+            createInfo.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
+            createInfo.surface = surface;
+            createInfo.minImageCount = imageCount;
+            createInfo.imageFormat = surfaceFormat.format;
+            createInfo.imageColorSpace = surfaceFormat.colorSpace;
+            createInfo.imageExtent = extent;
+            createInfo.imageArrayLayers = 1;
+            createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+            QueueFamilyIndices indices = findQueueFamilies(phyDevice);
+            uint32_t queueFamilyIndices[] = { indices.graphicsFamily.value(), indices.presentFamily.value() };
+            if (indices.graphicsFamily != indices.presentFamily) {
+                createInfo.imageSharingMode = VK_SHARING_MODE_CONCURRENT;
+                createInfo.queueFamilyIndexCount = 2;
+                createInfo.pQueueFamilyIndices = queueFamilyIndices;
+            } else {
+                createInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+            }
+            createInfo.preTransform = support.capabilities.currentTransform;
+            createInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+            createInfo.presentMode = presentMode;
+            createInfo.clipped = VK_TRUE;
+            createInfo.oldSwapchain = VK_NULL_HANDLE;
+            if (vkCreateSwapchainKHR(device, &createInfo, nullptr, &swapChain) != VK_SUCCESS) {
+                throw std::runtime_error("failed to create swap chain!");
+            }
+            vkGetSwapchainImagesKHR(device, swapChain, &imageCount, nullptr);
+            swapChainImages.resize(imageCount);
+            vkGetSwapchainImagesKHR(device, swapChain, &imageCount, swapChainImages.data());
+            swapChainImageFormat = surfaceFormat.format;
+            swapChainExtent = extent;
+        }
 
         void cleanup(){
+            vkDestroySwapchainKHR(device, swapChain, nullptr);
             vkDestroyDevice(device, nullptr);
             vkDestroySurfaceKHR(instance, surface, nullptr);
             vkDestroyInstance(instance, nullptr);
             glfwDestroyWindow(window);
             glfwTerminate();
         }
+
 };
 
 int main(){
