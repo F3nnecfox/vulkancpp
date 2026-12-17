@@ -29,6 +29,9 @@ class Vulkanapp {
             createSwapChain();
             createImageViews();
             createGraphicsPipeline();
+            createCommandPool();
+            createCommandBuffers();
+            createSyncObjects();
         }
     private:
         GLFWwindow* window = nullptr;
@@ -46,6 +49,13 @@ class Vulkanapp {
         VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
         VkPipeline graphicsPipeline = VK_NULL_HANDLE;
         const std::vector<const char*> deviceExtensions = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
+        static constexpr uint32_t MAX_FRAMES = 2;
+        VkCommandPool commandPool = VK_NULL_HANDLE;
+        std::vector<VkCommandBuffer> commandBuffers;
+        std::vector<VkSemaphore> imageAvailable;
+        std::vector<VkSemaphore> renderFinished;
+        std::vector<VkFence> inFlight;
+        uint32_t currentFrame = 0;
         struct SwapChainSupportDetails {
             VkSurfaceCapabilitiesKHR capabilities;
             std::vector<VkSurfaceFormatKHR> formats;
@@ -59,10 +69,12 @@ class Vulkanapp {
             window = glfwCreateWindow(800, 600, "Vulkan", nullptr, nullptr);
 
         }
-        void mainloop(){
+        void mainloop() {
             while (!glfwWindowShouldClose(window)) {
-                    glfwPollEvents();
+                glfwPollEvents();
+                drawFrame();
             }
+            vkDeviceWaitIdle(device);
         }
 
 
@@ -98,14 +110,11 @@ class Vulkanapp {
                 throw std::runtime_error("failed to create instance!");
             }
         }
-
         void createsurface(){
             if (glfwCreateWindowSurface(instance, window, nullptr, &surface) != VK_SUCCESS) {
                    throw std::runtime_error("failed to create window surface!");
                }
         }
-
-
         //AI start
         struct QueueFamilyIndices {
             std::optional<uint32_t> graphicsFamily;
@@ -114,7 +123,6 @@ class Vulkanapp {
                 return graphicsFamily.has_value() && presentFamily.has_value();
             }
         };
-
         QueueFamilyIndices findQueueFamilies(VkPhysicalDevice device) {
             QueueFamilyIndices indices;
             uint32_t queueFamilyCount = 0;
@@ -136,8 +144,6 @@ class Vulkanapp {
             }
             return indices;
         }
-        //AI END
-
         bool checkDeviceExtensionSupport(VkPhysicalDevice device) {
             uint32_t count = 0;
             vkEnumerateDeviceExtensionProperties(device, nullptr, &count, nullptr);
@@ -169,7 +175,6 @@ class Vulkanapp {
                 if (support.formats.empty() || support.presentModes.empty()) return false;
                 return findQueueFamilies(device).isComplete();
         }
-
         void pickPhysicalDevice(){
             uint32_t devicecount = 0;
             vkEnumeratePhysicalDevices(instance, &devicecount, nullptr);
@@ -188,8 +193,6 @@ class Vulkanapp {
                 throw std::runtime_error("failed to find a suitable GPU!");
             }
         }
-
-
         void createLogicalDevice(){
             QueueFamilyIndices indices = findQueueFamilies(phyDevice);
             std::set<uint32_t> uniqueFamilies = {
@@ -230,7 +233,6 @@ class Vulkanapp {
             vkGetDeviceQueue(device, indices.graphicsFamily.value(), 0, &graphicsQueue);
             vkGetDeviceQueue(device, indices.presentFamily.value(), 0, &presentQueue);
         }
-
         SwapChainSupportDetails querySwapChainSupport(VkPhysicalDevice device) {
             SwapChainSupportDetails details;
             vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device, surface, &details.capabilities);
@@ -257,14 +259,12 @@ class Vulkanapp {
             }
             return formats[0];
         }
-
         VkPresentModeKHR chooseSwapPresentMode(const std::vector<VkPresentModeKHR>& modes) {
             for (auto m : modes) {
                 if (m == VK_PRESENT_MODE_MAILBOX_KHR) return m;
             }
             return VK_PRESENT_MODE_FIFO_KHR;
         }
-
         VkExtent2D chooseSwapExtent(const VkSurfaceCapabilitiesKHR& caps) {
             if (caps.currentExtent.width != std::numeric_limits<uint32_t>::max()) {
                 return caps.currentExtent;
@@ -318,7 +318,6 @@ class Vulkanapp {
             swapChainImageFormat = surfaceFormat.format;
             swapChainExtent = extent;
         }
-
         void createImageViews(){
             swapChainImageViews.resize(swapChainImages.size());
             for (size_t i = 0; i < swapChainImages.size(); i++) {
@@ -354,7 +353,6 @@ class Vulkanapp {
             file.close();
             return buffer;
         }
-
         VkShaderModule createShaderModule(const std::vector<char>& code) {
             VkShaderModuleCreateInfo createInfo{};
             createInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -366,8 +364,6 @@ class Vulkanapp {
             }
             return shaderModule;
         }
-
-
         void createGraphicsPipeline() {
             auto vertShaderCode = readFile("./vert.spv");
             auto fragShaderCode = readFile("./frag.spv");
@@ -464,9 +460,154 @@ class Vulkanapp {
             vkDestroyShaderModule(device, fragShaderModule, nullptr);
             vkDestroyShaderModule(device, vertShaderModule, nullptr);
         }
+        void createCommandPool() {
+            VkCommandPoolCreateInfo ci{};
+            ci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+            ci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+            ci.queueFamilyIndex = findQueueFamilies(phyDevice).graphicsFamily.value();
+            if (vkCreateCommandPool(device, &ci, nullptr, &commandPool) != VK_SUCCESS)
+                throw std::runtime_error("failed to create command pool!");
+        }
+        void createCommandBuffers() {
+            commandBuffers.resize(MAX_FRAMES);
+            VkCommandBufferAllocateInfo ai{};
+            ai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+            ai.commandPool = commandPool;
+            ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+            ai.commandBufferCount = MAX_FRAMES;
+            if (vkAllocateCommandBuffers(device, &ai, commandBuffers.data()) != VK_SUCCESS)
+                throw std::runtime_error("failed to allocate command buffers!");
+        }
+        void createSyncObjects() {
+            imageAvailable.resize(MAX_FRAMES);
+            inFlight.resize(MAX_FRAMES);
+            renderFinished.resize(swapChainImages.size());
+
+            VkSemaphoreCreateInfo si{};
+            si.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+            VkFenceCreateInfo fi{};
+            fi.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+            fi.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+
+            for (uint32_t i = 0; i < MAX_FRAMES; i++) {
+                if (vkCreateSemaphore(device, &si, nullptr, &imageAvailable[i]) != VK_SUCCESS ||
+                    vkCreateFence(device, &fi, nullptr, &inFlight[i]) != VK_SUCCESS)
+                    throw std::runtime_error("failed to create sync objects!");
+            }
+            for (auto& s : renderFinished) {
+                if (vkCreateSemaphore(device, &si, nullptr, &s) != VK_SUCCESS)
+                    throw std::runtime_error("failed to create semaphore!");
+            }
+        }
+        void transitionImage(VkCommandBuffer cb, VkImage image,
+                             VkImageLayout oldL, VkImageLayout newL,
+                             VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
+                             VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess) {
+            VkImageMemoryBarrier2 b{};
+            b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+            b.srcStageMask = srcStage;  b.srcAccessMask = srcAccess;
+            b.dstStageMask = dstStage;  b.dstAccessMask = dstAccess;
+            b.oldLayout = oldL;         b.newLayout = newL;
+            b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            b.image = image;
+            b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            VkDependencyInfo dep{};
+            dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+            dep.imageMemoryBarrierCount = 1;
+            dep.pImageMemoryBarriers = &b;
+            vkCmdPipelineBarrier2(cb, &dep);
+        }
+        void recordCommandBuffer(VkCommandBuffer cb, uint32_t imageIndex) {
+            VkCommandBufferBeginInfo bi{};
+            bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+            vkBeginCommandBuffer(cb, &bi);
+
+            transitionImage(cb, swapChainImages[imageIndex],
+                VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+            VkRenderingAttachmentInfo color{};
+            color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+            color.imageView = swapChainImageViews[imageIndex];
+            color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            color.clearValue.color = {{ 0.f, 0.f, 0.f, 1.f }};
+
+            VkRenderingInfo ri{};
+            ri.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+            ri.renderArea = { {0, 0}, swapChainExtent };
+            ri.layerCount = 1;
+            ri.colorAttachmentCount = 1;
+            ri.pColorAttachments = &color;
+
+            vkCmdBeginRendering(cb, &ri);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipeline);
+            VkViewport vp{ 0.f, 0.f, (float)swapChainExtent.width, (float)swapChainExtent.height, 0.f, 1.f };
+            VkRect2D sc{ {0, 0}, swapChainExtent };
+            vkCmdSetViewport(cb, 0, 1, &vp);
+            vkCmdSetScissor(cb, 0, 1, &sc);
+            vkCmdDraw(cb, 3, 1, 0, 0);
+            vkCmdEndRendering(cb);
+
+            transitionImage(cb, swapChainImages[imageIndex],
+                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_NONE, 0);
+
+            if (vkEndCommandBuffer(cb) != VK_SUCCESS)
+                throw std::runtime_error("failed to record command buffer!");
+        }
+        void drawFrame() {
+            vkWaitForFences(device, 1, &inFlight[currentFrame], VK_TRUE, UINT64_MAX);
+
+            uint32_t imageIndex;
+            VkResult r = vkAcquireNextImageKHR(device, swapChain, UINT64_MAX,
+                                               imageAvailable[currentFrame], VK_NULL_HANDLE, &imageIndex);
+            if (r == VK_ERROR_OUT_OF_DATE_KHR) return; // 本当はここでスワップチェーン再作成
+            if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR)
+                throw std::runtime_error("failed to acquire swap chain image!");
+
+            vkResetFences(device, 1, &inFlight[currentFrame]);
+            vkResetCommandBuffer(commandBuffers[currentFrame], 0);
+            recordCommandBuffer(commandBuffers[currentFrame], imageIndex);
+
+            VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+            VkSubmitInfo si{};
+            si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+            si.waitSemaphoreCount = 1;
+            si.pWaitSemaphores = &imageAvailable[currentFrame];
+            si.pWaitDstStageMask = &waitStage;
+            si.commandBufferCount = 1;
+            si.pCommandBuffers = &commandBuffers[currentFrame];
+            si.signalSemaphoreCount = 1;
+            si.pSignalSemaphores = &renderFinished[imageIndex];
+            if (vkQueueSubmit(graphicsQueue, 1, &si, inFlight[currentFrame]) != VK_SUCCESS)
+                throw std::runtime_error("failed to submit draw command buffer!");
+
+            VkPresentInfoKHR pi{};
+            pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+            pi.waitSemaphoreCount = 1;
+            pi.pWaitSemaphores = &renderFinished[imageIndex];
+            pi.swapchainCount = 1;
+            pi.pSwapchains = &swapChain;
+            pi.pImageIndices = &imageIndex;
+            vkQueuePresentKHR(presentQueue, &pi);
+
+            currentFrame = (currentFrame + 1) % MAX_FRAMES;
+        }
+        //I cant understand what this program is doing
+        //thks to claude
 
 
         void cleanup(){
+            for (auto s : renderFinished) vkDestroySemaphore(device, s, nullptr);
+            for (uint32_t i = 0; i < MAX_FRAMES; i++) {
+                vkDestroySemaphore(device, imageAvailable[i], nullptr);
+                vkDestroyFence(device, inFlight[i], nullptr);
+            }
+            vkDestroyCommandPool(device, commandPool, nullptr);
             vkDestroyPipeline(device, graphicsPipeline, nullptr);
             vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
             for (auto imageView : swapChainImageViews) {
