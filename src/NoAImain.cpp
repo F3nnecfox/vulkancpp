@@ -62,13 +62,26 @@ class vulkanapp {
                 throw std::runtime_error("failed to create instance!");
             }
         }
-        bool DoesItTasteGood(VkPhysicalDevice PhysicalDevice){
-            VkPhysicalDeviceProperties2 props;
-            vkGetPhysicalDeviceProperties2(PhysicalDevice, &props);
-            std::cout<<props.properties.deviceName<<std::endl;
-            if(props.properties.apiVersion >= VK_API_VERSION_1_4)
-            //12/18-0:30 fin here
-            // good luck own future
+        void DoesItTasteGood(const std::vector<VkPhysicalDevice> &PhysicalDevice){
+            std::vector<VkPhysicalDeviceProperties2> props(PhysicalDevice.size(),{});
+            for(size_t i = 0; i<PhysicalDevice.size(); i++){
+                props[i].sType =VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+                vkGetPhysicalDeviceProperties2(PhysicalDevice[i], &props[i]);
+                uint32_t version = props[i].properties.apiVersion;
+                std::string msg = std::format(
+                    "IndexNumber: {} - DeviceID: {} \n"
+                    "|-DeviceName: {} \n"
+                    "|-DriverVersion: {} \n"
+                    "|-SupportedAPIversione: {}",
+                    i,
+                    props[i].properties.deviceID,
+                    props[i].properties.deviceName,
+                    props[i].properties.driverVersion,
+                    std::format("{}.{}.{}", VK_API_VERSION_MAJOR(version), VK_API_VERSION_MINOR(version), VK_API_VERSION_PATCH(version))
+                );
+                std::cout << msg << std::endl;
+                
+            }
         }
         void pickPhyDevice(){
 
@@ -80,6 +93,7 @@ class vulkanapp {
             }
             std::vector<VkPhysicalDevice>PhysicalDevices(pPhysicalDeviceCount);
             vkEnumeratePhysicalDevices(instance, &pPhysicalDeviceCount, PhysicalDevices.data());
+            
 
 
         }
