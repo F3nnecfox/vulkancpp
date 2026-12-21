@@ -7,7 +7,8 @@
 #include <iostream>
 #include <format>
 #include <string>
-#include <optional>
+#include <set>
+//#include <optional>
 class vulkanapp {
     public:
         uint16_t window_width;
@@ -50,17 +51,37 @@ class vulkanapp {
             glfwTerminate();
         };
         VkInstance instance;
+
+        struct QueueInfo{
+            uint32_t QueueCount;
+            bool Graphic;
+            bool Compute;
+            bool Transfer;
+            bool Present;
+        };
+        struct SwapChainSupportDetails {
+            VkSurfaceCapabilitiesKHR capabilities;
+            std::vector<VkSurfaceFormatKHR> formats;
+            std::vector<VkPresentModeKHR> presentModes;
+
+        };
         struct DeviceInfoTree {
             VkPhysicalDevice PhysicalDevice = VK_NULL_HANDLE;
+            VkPhysicalDeviceProperties2 DeviceProp;
             VkDevice LogicDevice;
             VkQueue Queue;
-            VkPhysicalDeviceProperties2 DeviceProp;
             std::vector<VkQueueFamilyProperties2> QueueFamilies;
+            std::vector<QueueInfo> QueueFamiliesInfo;
+            std::vector<VkExtensionProperties> ExtensionProps;
+            SwapChainSupportDetails Details;
         };
         std::vector<DeviceInfoTree> DeviceTree;
         uint32_t PrimaryDeviceIndex;
         uint32_t PrimaryQueueIndex;
         VkSurfaceKHR surface;
+        const std::vector<const char*> deviceExtensions = {
+            VK_KHR_SWAPCHAIN_EXTENSION_NAME
+        };
         void createInstance(){
             VkApplicationInfo appInfo{};
             appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
@@ -104,11 +125,27 @@ class vulkanapp {
                 uint32_t QueueFamilyC;
                 vkGetPhysicalDeviceQueueFamilyProperties2(DeviceTree[i].PhysicalDevice,&QueueFamilyC,nullptr);
                 DeviceTree[i].QueueFamilies.resize(QueueFamilyC,{});
+                DeviceTree[i].QueueFamiliesInfo.resize(QueueFamilyC,{});
                 for (VkQueueFamilyProperties2 &p : DeviceTree[i].QueueFamilies) {
                     p.sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_PROPERTIES_2;
                     p.pNext = nullptr;
                 }
                 vkGetPhysicalDeviceQueueFamilyProperties2(DeviceTree[i].PhysicalDevice,&QueueFamilyC,DeviceTree[i].QueueFamilies.data());
+
+                for(uint32_t j = 0; j < QueueFamilyC;j++){
+                    DeviceTree[i].QueueFamiliesInfo[j].QueueCount = DeviceTree[i].QueueFamilies[j].queueFamilyProperties.queueCount;
+                    VkQueueFlags flag = DeviceTree[i].QueueFamilies[j].queueFamilyProperties.queueFlags;
+                    DeviceTree[i].QueueFamiliesInfo[j].Graphic = (flag & VK_QUEUE_GRAPHICS_BIT) != 0;
+                    DeviceTree[i].QueueFamiliesInfo[j].Compute = (flag & VK_QUEUE_COMPUTE_BIT) != 0;
+                    DeviceTree[i].QueueFamiliesInfo[j].Transfer = (flag & VK_QUEUE_TRANSFER_BIT) != 0;
+                    VkBool32 VKbool = VK_FALSE;
+                    vkGetPhysicalDeviceSurfaceSupportKHR(DeviceTree[i].PhysicalDevice,j,surface,&VKbool);
+                    DeviceTree[i].QueueFamiliesInfo[j].Present = VKbool == VK_TRUE;
+                };
+                vkGetPhysicalDeviceSurfaceCapabilitiesKHR(DeviceTree[i].PhysicalDevice,surface,&DeviceTree[i].Details.capabilities);
+
+
+
                 std::string devinfo = std::format(
                     "IndexNumber: {} - DeviceID: {} \n"
                     "|-DeviceName: {} \n"
@@ -123,15 +160,6 @@ class vulkanapp {
                 std::cout << devinfo << std::endl;
                 std::cout << "|-QueuesInfo" << std::endl;
                 for(uint32_t j = 0; j < QueueFamilyC;j++){
-                    uint32_t NumOfQueue = DeviceTree[i].QueueFamilies[j].queueFamilyProperties.queueCount;
-                    VkQueueFlags flag = DeviceTree[i].QueueFamilies[j].queueFamilyProperties.queueFlags;
-                    bool Graphic = (flag & VK_QUEUE_GRAPHICS_BIT) != 0;
-                    bool Compute = (flag & VK_QUEUE_COMPUTE_BIT) != 0;
-                    bool Transfer = (flag & VK_QUEUE_TRANSFER_BIT) != 0;
-
-                    VkBool32 VKbool = VK_FALSE;
-                    vkGetPhysicalDeviceSurfaceSupportKHR(DeviceTree[i].PhysicalDevice,j,surface,&VKbool);
-                    bool Present = VKbool == VK_TRUE;
                     std::string que = std::format(
                         "  |-IndexNumber: {} \n"
                         "    |-NumberOfQueues: {} \n"
@@ -140,11 +168,11 @@ class vulkanapp {
                         "    |-Transfer: {} \n"
                         "    |-Present: {}",
                         j,
-                        NumOfQueue,
-                        Graphic,
-                        Compute,
-                        Transfer,
-                        Present
+                        DeviceTree[i].QueueFamiliesInfo[j].QueueCount,
+                        DeviceTree[i].QueueFamiliesInfo[j].Graphic,
+                        DeviceTree[i].QueueFamiliesInfo[j].Compute,
+                        DeviceTree[i].QueueFamiliesInfo[j].Transfer,
+                        DeviceTree[i].QueueFamiliesInfo[j].Present
                     );
 
                     std::cout << que << std::endl;
@@ -163,6 +191,22 @@ class vulkanapp {
 
 
         void  createLogicalDevice(){
+
+            uint32_t PropC;
+            vkEnumerateDeviceExtensionProperties(DeviceTree[PrimaryDeviceIndex].PhysicalDevice,nullptr,&PropC,nullptr);
+            DeviceTree[PrimaryDeviceIndex].ExtensionProps.resize(PropC);
+            vkEnumerateDeviceExtensionProperties(DeviceTree[PrimaryDeviceIndex].PhysicalDevice,nullptr,&PropC,DeviceTree[PrimaryDeviceIndex].ExtensionProps.data());
+            std::set<std::string> requiredExtensions(deviceExtensions.begin(), deviceExtensions.end());
+            for (const auto& extension : DeviceTree[PrimaryDeviceIndex].ExtensionProps) {
+                requiredExtensions.erase(extension.extensionName);
+            }
+            if(!requiredExtensions.empty()){
+                for(auto& extension : requiredExtensions){
+                    std::cout << std::format("Cant Enable Extension {}",extension) << std::endl;
+                }
+            }
+
+
             uint32_t QueueCount = DeviceTree[PrimaryDeviceIndex].QueueFamilies[PrimaryQueueIndex].queueFamilyProperties.queueCount;
             std::vector<float> queuePriority(QueueCount,1.0f);
             VkDeviceQueueCreateInfo QueueInfo{};
@@ -174,12 +218,15 @@ class vulkanapp {
             VkPhysicalDeviceFeatures2 DeviceFeature{};
             DeviceFeature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
 
+
             VkDeviceCreateInfo CreateInfo{};
             CreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
             CreateInfo.pNext = &DeviceFeature;
             CreateInfo.pQueueCreateInfos = &QueueInfo;
             CreateInfo.pEnabledFeatures = nullptr;
             CreateInfo.queueCreateInfoCount = 1;
+            CreateInfo.enabledExtensionCount   = static_cast<uint32_t>(deviceExtensions.size());
+            CreateInfo.ppEnabledExtensionNames = deviceExtensions.data();
 
             if (vkCreateDevice(DeviceTree[PrimaryDeviceIndex].PhysicalDevice, &CreateInfo, nullptr, &DeviceTree[PrimaryDeviceIndex].LogicDevice) != VK_SUCCESS)
                 throw std::runtime_error("failed to create logical device!");
