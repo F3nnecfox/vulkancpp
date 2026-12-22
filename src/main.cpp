@@ -143,7 +143,17 @@ class vulkanapp {
                     DeviceTree[i].QueueFamiliesInfo[j].Present = VKbool == VK_TRUE;
                 };
                 vkGetPhysicalDeviceSurfaceCapabilitiesKHR(DeviceTree[i].PhysicalDevice,surface,&DeviceTree[i].Details.capabilities);
-
+                
+                uint32_t minImageCount DeviceTree[i].Details.minImageCount;
+                uint32_t maxImageCount DeviceTree[i].Details.maxImageCount;
+                VkExtent2D crrentExtent DeviceTree[i].Details.currentExtent;
+                VkExtent2D minImageExtent DeviceTree[i].Details.minImageExtent;
+                VkExtent2D maxImageExtent DeviceTree[i].Details.maxImageExtent;
+                uint32_t maxImageArrayLayers DeviceTree[i].Details.maxImageArrayLayers;
+                VkSurfaceTransformFlagsKHR supportedTransforms DeviceTree[i].Details.supportedTransforms;
+                VkSurfaceTransformFlagsBitsKHR currentTransform DeviceTree[i].Details.currentTransform;
+                VkCompositeAlphaFlagsKHR supportedCompositeAlpha DeviceTree[i].Details.supportedCompositeAlpha;
+                VkImageUsageFlags supportedUsageFlags DeviceTree[i].Details.supportedUsageFlags;
 
 
                 std::string devinfo = std::format(
